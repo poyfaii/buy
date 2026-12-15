@@ -1,5 +1,5 @@
 /* เก็บหน้าเว็บไว้ในเครื่อง เพื่อเปิดแอปได้ตอนไม่มีเน็ต (network-first: มีเน็ตใช้ของใหม่เสมอ) */
-const CACHE='mdr-v71';
+const CACHE='mdr-v72';
 self.addEventListener('install',e=>{
  e.waitUntil((async()=>{
   const c=await caches.open(CACHE);

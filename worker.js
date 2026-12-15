@@ -1,7 +1,7 @@
 // worker/index.js — หลังบ้านเว็บสั่งซื้อ "แม่ดอนรุ่งเรืองฟู้ดส์" บน Cloudflare Workers + D1
 // - ก่อนกดย้ายข้อมูล: ส่งต่อทุกคำขอ /api ไปที่ Apps Script (Google Sheets) เหมือนเดิม
 // - หลังกดย้ายข้อมูล: ใช้ฐานข้อมูล D1 (ตาราง SQLite) แทน — กดกลับไป Sheets ได้ในหน้าแอดมิน > ตั้งค่า
-const VERSION = 'd1-v36-2026-11-21';
+const VERSION = 'd1-v37-2026-12-15';
 const ST_WAIT = 'รอจัดเตรียมและจัดส่ง', ST_SHIP = 'จัดส่งแล้ว', ST_CANCEL = 'ยกเลิก';
 const ST_UNPAID = 'รอชำระเงิน', ST_PAID = 'ชำระแล้ว';
 const TRACK_DAYS = 3, MAX_ITEMS = 80, SALES_TTL = 60000;
@@ -855,6 +855,26 @@ async function posReport(env, b) {
  const low = (await all(env, 'SELECT * FROM pos_items WHERE active=1 AND stock<=minStock AND (minStock>0 OR stock<=0) ORDER BY stock LIMIT 200')).map(posIt);
  return { ok: true, from, to, bills: ok.filter(s => !s.refNo).length, returns: r2(-sum(ok.filter(s => s.refNo), s => s.total)), disc: sum(ok, s => s.disc || 0), byCat, buys: buysT, buyRows, voided: sales.length - ok.length, total: sum(ok, s => s.total), cost: sum(ok, s => s.cost), profit: r2(sum(ok, s => s.total) - sum(ok, s => s.cost)), cash: sum(ok.filter(s => s.method === 'cash'), s => s.total), transfer: sum(ok.filter(s => s.method === 'transfer'), s => s.total), credit: sum(ok.filter(s => s.method === 'credit'), s => s.total), exp: expT, expBy, net: r2(sum(ok, s => s.total) - sum(ok, s => s.cost) - expT), debtIn: r2(dIn), owed: r2(owed), byDay: Object.values(byDay).sort((a, c) => a.day < c.day ? -1 : 1), top: Object.values(top).sort((a, c) => c.amt - a.amt).slice(0, 15), fast, slow, reorder, days, low, sales };
 }
+/* ---- รายงานภาษี: รายรับ-รายจ่ายตามช่วงวันที่ (ใช้พิมพ์/ส่งออกยื่นสรรพากร) ---- */
+async function posTax(env, b) {
+ const re = /^\d{4}-\d{2}-\d{2}$/, today = nowStr().slice(0, 10), from = re.test(str(b.from)) ? b.from : today.slice(0, 4) + '-01-01', to = re.test(str(b.to)) ? b.to : today;
+ const sales = await all(env, 'SELECT saleNo,day,total,cost,method,status,refNo,disc FROM pos_sales WHERE day>=? AND day<=? ORDER BY day,saleNo LIMIT 60000', from, to);
+ const byDay = {}; let voided = 0, returns = 0, disc = 0;
+ sales.forEach(s => {
+  if (s.status !== 'ปกติ') { voided++; return; }
+  const d = byDay[s.day] || (byDay[s.day] = { day: s.day, bills: 0, cash: 0, transfer: 0, credit: 0, total: 0, cost: 0, disc: 0, ret: 0, first: s.saleNo, last: s.saleNo });
+  if (s.refNo) { d.ret = r2(d.ret - s.total); returns = r2(returns - s.total); } else { d.bills++; d.disc = r2(d.disc + (s.disc || 0)); disc = r2(disc + (s.disc || 0)); if (s.saleNo < d.first) d.first = s.saleNo; if (s.saleNo > d.last) d.last = s.saleNo; }
+  const m = s.method === 'transfer' ? 'transfer' : s.method === 'credit' ? 'credit' : 'cash';
+  d[m] = r2(d[m] + s.total); d.total = r2(d.total + s.total); d.cost = r2(d.cost + s.cost);
+ });
+ const days = Object.values(byDay).sort((a, c) => a.day < c.day ? -1 : 1), sum = f => r2(days.reduce((t, d) => t + d[f], 0));
+ const debtIn = (await one(env, "SELECT COALESCE(SUM(amount),0) t FROM pos_debt WHERE kind='pay' AND day>=? AND day<=?", from, to)).t;
+ const exp = await all(env, 'SELECT day,cat,amount,method,note FROM pos_exp WHERE day>=? AND day<=? ORDER BY day,id LIMIT 5000', from, to), expBy = {};
+ exp.forEach(e => { expBy[e.cat] = r2((expBy[e.cat] || 0) + e.amount); });
+ const buys = await all(env, 'SELECT day,sup,invoice,total FROM pos_buys WHERE day>=? AND day<=? ORDER BY day,id LIMIT 5000', from, to);
+ return { ok: true, from, to, days, exp, expBy, expTotal: r2(exp.reduce((t, e) => t + e.amount, 0)), buys, buysTotal: r2(buys.reduce((t, x) => t + x.total, 0)),
+  total: sum('total'), cash: sum('cash'), transfer: sum('transfer'), credit: sum('credit'), cost: sum('cost'), bills: days.reduce((t, d) => t + d.bills, 0), returns, disc, voided, debtIn: r2(debtIn) };
+}
 /* ---- แจ้งเตือน LINE ของร้านขายหน้าร้าน: สต๊อก (ตอนเช้า) และสรุปยอดขาย/กำไร (ตอนเย็น) ---- */
 const thDate = d => d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + (+d.slice(0, 4) + 543);
 const THM = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
@@ -1200,6 +1220,7 @@ async function posApi(env, action, b) {
   case 'posSale': return posSale(env, b);
   case 'posVoid': return posVoid(env, b);
   case 'posReport': return posReport(env, b);
+  case 'posTax': return posTax(env, b);
   case 'posMoves': return posMoves(env, b);
   case 'posReset': return posReset(env, b);
   case 'posNotify': return posNotify(env, b);

@@ -146,3 +146,15 @@ body.pos .prow .btn{grid-column:1/-1}
 /* v71 offline chip */
 .qchip{border:0;border-radius:999px;padding:4px 10px;font:600 12px/1.2 inherit;font-family:inherit;cursor:pointer;margin-right:6px;white-space:nowrap}
 .qchip.off{background:#fde8c8;color:#8a4b00}.qchip.wait{background:#dbeafe;color:#1e40af}.qchip.bad{background:#fde2e0;color:#b42318}
+/* v72 รายงานภาษี */
+#taxdoc{display:none}
+@media print{
+ body.pos.ptax>*:not(#taxdoc){display:none!important}
+ body.pos.ptax #taxdoc{display:block!important;font:12px/1.5 'IBM Plex Sans Thai',Tahoma,sans-serif;color:#000}
+ #taxdoc h1{font-size:18px;margin:0 0 4px}#taxdoc h2{font-size:14px;margin:14px 0 6px;border-bottom:1px solid #000;padding-bottom:2px}
+ #taxdoc .pb{break-before:page}#taxdoc .sm{font-size:11px;color:#333;margin:4px 0}
+ #taxdoc table.tx{width:100%;border-collapse:collapse;margin:4px 0}
+ #taxdoc table.tx th,#taxdoc table.tx td{border:1px solid #666;padding:3px 6px;vertical-align:top}
+ #taxdoc table.tx th{background:#e6e6e6;text-align:left}#taxdoc .r{text-align:right}
+ #taxdoc tr.sum td{font-weight:700;background:#f2f2f2}#taxdoc tr{break-inside:avoid}
+}
